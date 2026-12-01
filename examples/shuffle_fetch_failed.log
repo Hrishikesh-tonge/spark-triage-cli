@@ -1,0 +1,15 @@
+2026-11-19 04:01:10 INFO YarnAllocator: Launching container container_e42_1731988800_0019_01_000014 on host ip-10-20-44-18.ec2.internal
+2026-11-19 04:01:12 INFO CoarseGrainedExecutorBackend: Registered signal handlers for [TERM, HUP, INT]
+2026-11-19 04:05:33 INFO ShuffleBlockFetcherIterator: Getting 240 non-empty blocks including 12 local and 228 remote blocks
+2026-11-19 04:07:19 WARN NettyRpcEnv: Ignored failure: java.io.IOException: Connection reset by peer
+2026-11-19 04:07:21 ERROR TaskSetManager: Task 87 in stage 19.0 failed 4 times; aborting job
+org.apache.spark.shuffle.FetchFailedException: Failed to connect to ip-10-20-44-18/10.20.44.18:7337
+	at org.apache.spark.storage.ShuffleBlockFetcherIterator.throwFetchFailedException(ShuffleBlockFetcherIterator.scala:1203)
+	at org.apache.spark.storage.ShuffleBlockFetcherIterator.next(ShuffleBlockFetcherIterator.scala:945)
+	at org.apache.spark.shuffle.BlockStoreShuffleReader.read(BlockStoreShuffleReader.scala:102)
+	at org.apache.spark.sql.execution.ShuffledRowRDD.compute(ShuffledRowRDD.scala:106)
+	at org.apache.spark.rdd.RDD.computeOrReadCheckpoint(RDD.scala:367)
+	at org.apache.spark.scheduler.ShuffleMapTask.runTask(ShuffleMapTask.scala:101)
+Caused by: org.apache.spark.network.client.ChunkFetchFailureException: Failure while fetching StreamChunkId[streamId=9918273,chunkIndex=0]: java.io.IOException: Connection reset by peer
+	at org.apache.spark.network.client.TransportResponseHandler.handle(TransportResponseHandler.scala:215)
+2026-11-19 04:07:21 ERROR YarnClusterScheduler: Lost executor 14 on ip-10-20-44-18.ec2.internal: Container killed by YARN for exceeding memory limits. 18.4 GB of 18.0 GB physical memory used. Consider boosting spark.executor.memoryOverhead. Exit code is 137.

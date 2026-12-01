@@ -1,0 +1,15 @@
+2026-11-20 09:30:02 INFO SparkContext: Submitted application by user data.eng@example.com from /Users/jdoe/pipelines/enrich_customers.py
+2026-11-20 09:30:03 INFO HadoopFS: Reading abfss://analytics@exampleacct.dfs.core.windows.net/raw/customers?sv=2022-11-02&sig=FakeTestSignature12345
+2026-11-20 09:30:04 INFO JdbcSource: Connecting to jdbc:postgresql://10.45.12.9:5432/crm?user=svc_etl&password=not_a_real_password_123
+2026-11-20 09:30:05 ERROR Executor: Exception in task 0.0 in stage 2.0 (TID 4)
+org.apache.spark.SparkException: Task not serializable
+	at org.apache.spark.util.ClosureCleaner$.ensureSerializable(ClosureCleaner.scala:444)
+	at org.apache.spark.util.ClosureCleaner$.clean(ClosureCleaner.scala:416)
+	at org.apache.spark.util.ClosureCleaner$.clean(ClosureCleaner.scala:163)
+	at org.apache.spark.SparkContext.clean(SparkContext.scala:2598)
+	at org.apache.spark.rdd.RDD.$anonfun$map$1(RDD.scala:421)
+Caused by: java.io.NotSerializableException: com.example.etl.CustomerEnricher$DbConnectionWrapper
+Serialization stack:
+	- object not serializable (class: com.example.etl.CustomerEnricher$DbConnectionWrapper, value: DbConnectionWrapper@4a7f2c)
+	- field (class: com.example.etl.CustomerEnricher, name: dbClient, type: class com.example.etl.CustomerEnricher$DbConnectionWrapper)
+	- object (class com.example.etl.CustomerEnricher, com.example.etl.CustomerEnricher@18d9b1)

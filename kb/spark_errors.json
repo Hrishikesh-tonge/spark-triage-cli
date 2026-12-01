@@ -1,0 +1,569 @@
+[
+  {
+    "error_id": "yarn_exit_137",
+    "platform_scope": "yarn, emr, cloudera",
+    "error_signature": "Container killed by YARN for exceeding memory limits. Exit code 137. Consider boosting spark.executor.memoryOverhead",
+    "technical_runbook": "Increase spark.yarn.executor.memoryOverhead (typically 15-20% of executor memory). Check for large Python UDFs, Pandas conversions (toPandas()), or high-cardinality aggregations causing off-heap memory spikes.",
+    "business_translation": "An unexpected spike in daily data volume exceeded the temporary memory allocated to the job, causing the system to safely halt processing."
+  },
+  {
+    "error_id": "yarn_exit_143_sigterm",
+    "platform_scope": "yarn, emr, cloudera",
+    "error_signature": "Container killed on request. Exit code is 143. Container exited with a non-zero exit code 143",
+    "technical_runbook": "Exit 143 is SIGTERM sent by YARN, not a Spark bug. Check the NodeManager log for the real reason: preemption by a higher-priority queue, physical or virtual memory limit breach, node decommission, or the ApplicationMaster being killed. If preemption, move the job to a less contended queue or enable spark.dynamicAllocation. If memory, treat as yarn_exit_137.",
+    "business_translation": "The cluster manager deliberately stopped part of the job to free resources for other work, so processing was interrupted and needs to be retried."
+  },
+  {
+    "error_id": "yarn_physical_memory_exceeded",
+    "platform_scope": "yarn, emr, cloudera",
+    "error_signature": "Container [pid=..., containerID=...] is running beyond physical memory limits. Current usage: X GB of Y GB physical memory used. Killing container.",
+    "technical_runbook": "Raise spark.executor.memory and/or spark.executor.memoryOverhead; reduce spark.executor.cores to lower concurrent task memory pressure; increase spark.sql.shuffle.partitions to shrink per-task data; review Python UDF and pandas usage which consume off-heap memory.",
+    "business_translation": "The job needed more working memory than it was allotted because the data being processed was larger or more complex than usual, so the system stopped it to protect other workloads."
+  },
+  {
+    "error_id": "yarn_virtual_memory_exceeded",
+    "platform_scope": "yarn, emr, cloudera",
+    "error_signature": "Container is running beyond virtual memory limits. Current usage: X MB of Y MB physical memory used; Z GB of W GB virtual memory used. Killing container.",
+    "technical_runbook": "Virtual memory check is often a false positive on modern Linux. Set yarn.nodemanager.vmem-check-enabled=false in yarn-site.xml, or raise yarn.nodemanager.vmem-pmem-ratio (default 2.1). Confirm physical memory is not also near its limit.",
+    "business_translation": "A cluster safety check misjudged the job's memory footprint and stopped it, even though real memory usage may have been acceptable. This is a configuration issue, not a data problem."
+  },
+  {
+    "error_id": "executor_oom_java_heap",
+    "platform_scope": "databricks, yarn, emr, cloudera",
+    "error_signature": "java.lang.OutOfMemoryError: Java heap space",
+    "technical_runbook": "Identify the failing stage in the Spark UI and check for skewed partitions. Increase spark.executor.memory, increase spark.sql.shuffle.partitions or repartition before wide operations, avoid collect_list/collect_set on large groups, and switch to a larger node type on Databricks. Enable AQE skew join handling (spark.sql.adaptive.skewJoin.enabled=true).",
+    "business_translation": "The job ran out of working memory while processing a large group of records, so it stopped. Usually caused by data growth or an uneven distribution of data."
+  },
+  {
+    "error_id": "driver_oom",
+    "platform_scope": "databricks, yarn, emr, cloudera",
+    "error_signature": "java.lang.OutOfMemoryError: Java heap space on driver / Driver is up but is not responsive, likely due to GC / The spark driver has stopped unexpectedly",
+    "technical_runbook": "Look for collect(), toPandas(), large broadcast variables, display() of huge results, or too many small files inflating driver file listing. Increase spark.driver.memory or use a larger driver node, replace collect() with writes to storage, and limit result sizes.",
+    "business_translation": "The coordinating component of the job was overwhelmed by the amount of data pulled back for final assembly, so the whole run stopped."
+  },
+  {
+    "error_id": "driver_max_result_size",
+    "platform_scope": "databricks, yarn, emr, cloudera",
+    "error_signature": "org.apache.spark.SparkException: Job aborted due to stage failure: Total size of serialized results of N tasks (X GB) is bigger than spark.driver.maxResultSize (Y GB)",
+    "technical_runbook": "Stop returning large datasets to the driver. Replace collect()/toPandas() with writing to Delta or Parquet. If genuinely needed, raise spark.driver.maxResultSize and driver memory together. Check for accidental cartesian products inflating output.",
+    "business_translation": "The job tried to bring back far more data than the control process can hold, so it was halted. The output should be saved to storage rather than returned directly."
+  },
+  {
+    "error_id": "gc_overhead_limit_exceeded",
+    "platform_scope": "databricks, yarn, emr, cloudera",
+    "error_signature": "java.lang.OutOfMemoryError: GC overhead limit exceeded",
+    "technical_runbook": "The JVM is spending almost all its time in garbage collection. Increase executor memory, reduce spark.executor.cores, reduce partition size via more partitions, cache less, avoid millions of small objects (use DataFrame APIs instead of RDDs of Python or Java objects), and consider G1GC settings.",
+    "business_translation": "The system spent nearly all its time cleaning up memory instead of processing data, which signals the job was undersized for the volume it received."
+  },
+  {
+    "error_id": "executor_lost_heartbeat_timeout",
+    "platform_scope": "databricks, yarn, emr, cloudera",
+    "error_signature": "ExecutorLostFailure (executor N exited caused by one of the running tasks) Reason: Executor heartbeat timed out after X ms",
+    "technical_runbook": "Usually long GC pauses, memory pressure, or node failure. Check executor logs and GC time in the Spark UI. Increase memory, reduce task size, raise spark.executor.heartbeatInterval together with spark.network.timeout (heartbeat must stay well below network timeout). On Databricks, check for spot node loss.",
+    "business_translation": "One of the worker machines stopped responding in time, likely because it was overloaded or lost, and the job had to abandon or redo its work."
+  },
+  {
+    "error_id": "shuffle_fetch_failed",
+    "platform_scope": "databricks, yarn, emr, cloudera",
+    "error_signature": "org.apache.spark.shuffle.FetchFailedException: Failed to connect to host / Connection reset by peer / Missing an output location for shuffle",
+    "technical_runbook": "A reducer could not read map output because the executor or node holding it died or was removed. Check for executor OOM, spot or preemptible loss, or dynamic allocation removing executors without an external shuffle service. Increase spark.shuffle.io.maxRetries and spark.shuffle.io.retryWait, stabilize nodes, and on YARN enable the external shuffle service.",
+    "business_translation": "A worker machine holding intermediate results disappeared mid-run, so the job had to recompute that work or stop."
+  },
+  {
+    "error_id": "shuffle_block_exceeds_2gb",
+    "platform_scope": "databricks, yarn, emr, cloudera",
+    "error_signature": "java.lang.IllegalArgumentException: Size exceeds Integer.MAX_VALUE / Too large frame",
+    "technical_runbook": "A single partition or shuffle block exceeded 2 GB. Increase spark.sql.shuffle.partitions (or enable AQE coalescing and skew handling), repartition on a better key, and salt skewed keys. Avoid caching huge single partitions.",
+    "business_translation": "A single chunk of data grew too large to move between machines, usually because one customer, vendor, or account dominates the volume."
+  },
+  {
+    "error_id": "stage_failed_max_attempts",
+    "platform_scope": "databricks, yarn, emr, cloudera",
+    "error_signature": "org.apache.spark.SparkException: Job aborted due to stage failure: Task N in stage S failed 4 times, most recent failure: Lost task",
+    "technical_runbook": "This is a wrapper error. Scroll to the root cause in the most recent failure message and executor stderr (OOM, serialization, bad data, network). Do not just raise spark.task.maxFailures; fix the underlying cause.",
+    "business_translation": "A processing step failed repeatedly after several automatic retries. The actual cause is recorded in the detailed logs and needs investigation."
+  },
+  {
+    "error_id": "broadcast_timeout",
+    "platform_scope": "databricks, yarn, emr, cloudera",
+    "error_signature": "org.apache.spark.sql.execution.joins.BroadcastHashJoin: Could not execute broadcast in 300 secs. You can increase the timeout for broadcasts via spark.sql.broadcastTimeout",
+    "technical_runbook": "The broadcast side is too slow to compute or too big. Disable auto broadcast for the query (spark.sql.autoBroadcastJoinThreshold=-1) or use a sort-merge join hint, filter the small table earlier, or raise spark.sql.broadcastTimeout as a stopgap.",
+    "business_translation": "A lookup table meant to be shared with all workers took too long to prepare, usually because it grew larger than expected or its upstream step was slow."
+  },
+  {
+    "error_id": "broadcast_oom",
+    "platform_scope": "databricks, yarn, emr, cloudera",
+    "error_signature": "org.apache.spark.SparkException: Not enough memory to build and broadcast the table to all worker nodes. As a workaround, you can either disable broadcast by setting spark.sql.autoBroadcastJoinThreshold to -1 or increase the spark driver memory",
+    "technical_runbook": "Disable broadcast for the join or lower spark.sql.autoBroadcastJoinThreshold, remove explicit broadcast() hints on tables that have grown, or increase driver memory. Check that statistics are not underestimating table size.",
+    "business_translation": "A reference table became too big to be copied to every worker, so the job needs to use a different, slower join strategy."
+  },
+  {
+    "error_id": "analysis_column_not_found",
+    "platform_scope": "databricks, yarn, emr, cloudera",
+    "error_signature": "org.apache.spark.sql.AnalysisException: cannot resolve 'column_name' given input columns / [UNRESOLVED_COLUMN.WITH_SUGGESTION] A column or function parameter with name cannot be resolved",
+    "technical_runbook": "Source schema changed or column name differs by case, whitespace, or alias. Print df.columns, compare against upstream schema, check for renamed or dropped columns in the source extract, and add schema validation at ingestion.",
+    "business_translation": "The job expected a data field that is missing or renamed in the incoming data, which typically means the source system changed its extract format."
+  },
+  {
+    "error_id": "analysis_table_not_found",
+    "platform_scope": "databricks, yarn, emr, cloudera",
+    "error_signature": "org.apache.spark.sql.AnalysisException: Table or view not found: schema.table / [TABLE_OR_VIEW_NOT_FOUND]",
+    "technical_runbook": "Verify catalog.schema.table spelling and the active catalog or database (USE CATALOG / USE SCHEMA). Check the upstream job that creates the table ran, the table was not dropped or renamed, and the cluster is attached to the correct metastore. On Unity Catalog confirm three-level naming.",
+    "business_translation": "The job could not find a required data table, either because an earlier step did not produce it or because it was moved or renamed."
+  },
+  {
+    "error_id": "analysis_ambiguous_reference",
+    "platform_scope": "databricks, yarn, emr, cloudera",
+    "error_signature": "org.apache.spark.sql.AnalysisException: Reference 'column' is ambiguous, could be: a.column, b.column / [AMBIGUOUS_REFERENCE]",
+    "technical_runbook": "A join produced duplicate column names. Alias the DataFrames and select explicit columns, or join using a column list (on=['key']) to deduplicate the key column.",
+    "business_translation": "Two combined datasets contain a field with the same name, and the job cannot tell which one is meant. This is a logic error in the processing code."
+  },
+  {
+    "error_id": "task_not_serializable",
+    "platform_scope": "databricks, yarn, emr, cloudera",
+    "error_signature": "org.apache.spark.SparkException: Task not serializable / Caused by: java.io.NotSerializableException",
+    "technical_runbook": "A closure captured a non-serializable object (connection, client, logger, enclosing class). Create such objects inside mapPartitions or foreachPartition, mark them @transient lazy val in Scala, or move logic into a standalone function or object.",
+    "business_translation": "The processing code references something that cannot be sent to the worker machines. This is a code defect and needs a developer fix."
+  },
+  {
+    "error_id": "codegen_64kb_limit",
+    "platform_scope": "databricks, yarn, emr, cloudera",
+    "error_signature": "org.codehaus.janino.InternalCompilerException: Code of method ... grows beyond 64 KB",
+    "technical_runbook": "Very wide or deeply nested expressions generated oversized code. Break the transformation into stages with intermediate cache or write, reduce number of columns in a single select or withColumn chain (use select with a list), or set spark.sql.codegen.wholeStage=false temporarily.",
+    "business_translation": "The transformation logic was so large in one step that the engine could not compile it. Splitting it into smaller steps resolves the issue."
+  },
+  {
+    "error_id": "stack_overflow_long_lineage",
+    "platform_scope": "databricks, yarn, emr, cloudera",
+    "error_signature": "java.lang.StackOverflowError (during plan analysis or task serialization, often in iterative loops or many unions)",
+    "technical_runbook": "Query plan or lineage is too deep. Replace loops of withColumn or union with single select expressions, call checkpoint() or write intermediate results to Delta to truncate lineage, and increase driver thread stack size (spark.driver.extraJavaOptions=-Xss) only as a stopgap.",
+    "business_translation": "The processing logic was chained so many times that the engine could not keep track of it. Saving intermediate results breaks the chain."
+  },
+  {
+    "error_id": "rpc_futures_timeout",
+    "platform_scope": "databricks, yarn, emr, cloudera",
+    "error_signature": "org.apache.spark.rpc.RpcTimeoutException: Futures timed out after [120 seconds]. This timeout is controlled by spark.rpc.askTimeout",
+    "technical_runbook": "Driver or executor is unresponsive (GC pause, overloaded node, network issue). Review GC logs, right-size memory, check network health, and raise spark.network.timeout and spark.rpc.askTimeout only after addressing the root cause.",
+    "business_translation": "Parts of the system stopped communicating in time, typically because one component was overloaded."
+  },
+  {
+    "error_id": "spark_context_stopped",
+    "platform_scope": "databricks, yarn, emr, cloudera",
+    "error_signature": "java.lang.IllegalStateException: Cannot call methods on a stopped SparkContext / SparkContext was shut down",
+    "technical_runbook": "The context died earlier. Search logs above this error for the first failure (driver OOM, YARN kill, cluster termination, manual stop). On Databricks do not call spark.stop() in notebooks; on YARN check the ApplicationMaster log.",
+    "business_translation": "The job's main engine had already shut down before this step ran, so this error is a side effect of an earlier failure."
+  },
+  {
+    "error_id": "py4j_network_error",
+    "platform_scope": "databricks, yarn, emr, cloudera",
+    "error_signature": "py4j.protocol.Py4JNetworkError: Answer from Java side is empty / Py4JError: An error occurred while calling",
+    "technical_runbook": "The JVM driver crashed or was killed while Python was waiting. Inspect driver logs and stderr for OOM, native crash, or cluster restart. Reduce driver memory pressure and retry on a healthy cluster.",
+    "business_translation": "The Python layer lost contact with the processing engine because the engine crashed, so the run ended abruptly."
+  },
+  {
+    "error_id": "python_worker_crashed",
+    "platform_scope": "databricks, yarn, emr, cloudera",
+    "error_signature": "org.apache.spark.SparkException: Python worker exited unexpectedly (crashed) / java.io.EOFException",
+    "technical_runbook": "Python worker process died, often from OOM kill by the OS, segfault in a native library, or incompatible package versions. Check executor stderr and dmesg, raise memoryOverhead, set spark.executor.pyspark.memory, reduce Pandas UDF batch size (spark.sql.execution.arrow.maxRecordsPerBatch), and align library versions across nodes.",
+    "business_translation": "A custom Python calculation crashed on a worker machine, commonly because it consumed more memory than available."
+  },
+  {
+    "error_id": "python_udf_exception",
+    "platform_scope": "databricks, yarn, emr, cloudera",
+    "error_signature": "org.apache.spark.api.python.PythonException: Traceback (most recent call last): ... in a UDF",
+    "technical_runbook": "Read the embedded Python traceback. Typical causes are None or NaN inputs, type mismatches, and missing imports or modules on executors. Add null handling inside the UDF, test on a sample with df.limit(100), and prefer built-in Spark functions over UDFs.",
+    "business_translation": "A custom business rule written in Python failed on certain records, usually unexpected blanks or malformed values in the data."
+  },
+  {
+    "error_id": "arrow_conversion_failure",
+    "platform_scope": "databricks, yarn, emr, cloudera",
+    "error_signature": "UserWarning: createDataFrame attempted Arrow optimization because 'spark.sql.execution.arrow.pyspark.enabled' is set to true, but has reached the error below and can not continue / pyarrow.lib.ArrowInvalid",
+    "technical_runbook": "Unsupported or mismatched types (nested types, mixed-type object columns, out-of-range timestamps). Cast columns to explicit types before conversion, clean mixed-type pandas columns, upgrade pyarrow to a version compatible with the Spark runtime, or disable Arrow for that call.",
+    "business_translation": "Data could not be converted between the big-data format and the analysis format because some values had inconsistent types."
+  },
+  {
+    "error_id": "no_space_left_on_device",
+    "platform_scope": "databricks, yarn, emr, cloudera",
+    "error_signature": "java.io.IOException: No space left on device / Failed to spill / DiskBlockObjectWriter error",
+    "technical_runbook": "Local disk is full from shuffle spill or temp files. Use nodes with larger local storage or enable autoscaling local storage on Databricks, increase partitions to reduce per-task spill, clean old logs and YARN local-dirs, and fix skew that causes huge shuffles.",
+    "business_translation": "The machines ran out of temporary disk space while handling a very large intermediate dataset, so the job stopped."
+  },
+  {
+    "error_id": "data_skew_straggler_tasks",
+    "platform_scope": "databricks, yarn, emr, cloudera",
+    "error_signature": "Stage stuck at 99% with a few tasks running far longer than the median; large max versus median task duration and shuffle read size in the Spark UI",
+    "technical_runbook": "Skewed join or group keys. Enable AQE (spark.sql.adaptive.enabled=true, skewJoin.enabled=true), salt hot keys, filter null or default keys before joining, or broadcast the smaller side. Consider spark.speculation=true as a mitigation, not a fix.",
+    "business_translation": "A small number of very large customers, vendors, or accounts concentrated the workload on a few machines, making the whole job slow."
+  },
+  {
+    "error_id": "small_files_problem",
+    "platform_scope": "databricks, yarn, emr, cloudera",
+    "error_signature": "Job spends most of its time listing or opening files; thousands to millions of tiny Parquet or Delta files; slow Listing leaf files and directories",
+    "technical_runbook": "Compact data: run OPTIMIZE on Delta tables (with ZORDER or liquid clustering if useful), enable auto optimize and optimized writes, reduce write partition granularity, and coalesce before writing. On HDFS or S3 run a compaction job.",
+    "business_translation": "Data has been stored in a huge number of tiny pieces, which makes every read slow. Periodic consolidation restores normal speed."
+  },
+  {
+    "error_id": "spark_upgrade_datetime_parse",
+    "platform_scope": "databricks, yarn, emr, cloudera",
+    "error_signature": "org.apache.spark.SparkUpgradeException: You may get a different result due to the upgrading to Spark >= 3.0: Fail to parse 'date string' in the new parser",
+    "technical_runbook": "Spark 3 uses a stricter datetime parser. Fix the pattern string to match the data, or set spark.sql.legacy.timeParserPolicy=LEGACY (or CORRECTED) as a compatibility bridge. For Parquet date rebase issues set spark.sql.parquet.datetimeRebaseModeInRead or Write explicitly.",
+    "business_translation": "A date in the data does not match the format expected after a platform upgrade, so those records could not be read reliably."
+  },
+  {
+    "error_id": "ansi_cast_invalid_input",
+    "platform_scope": "databricks",
+    "error_signature": "[CAST_INVALID_INPUT] The value 'abc' of the type STRING cannot be cast to INT because it is malformed. Use try_cast to tolerate malformed input / NumberFormatException",
+    "technical_runbook": "ANSI mode is enforcing strict casts. Profile the offending column, clean or quarantine bad values, use try_cast or try_to_number to return NULL, or route failures to an exceptions table. Avoid disabling ANSI globally without understanding downstream impact.",
+    "business_translation": "A field expected to be a number or date contained text or malformed values. Those records need to be corrected or set aside for review."
+  },
+  {
+    "error_id": "ansi_arithmetic_overflow_div_zero",
+    "platform_scope": "databricks",
+    "error_signature": "[DIVIDE_BY_ZERO] Division by zero / [ARITHMETIC_OVERFLOW] integer overflow. Use try_divide or try_add to tolerate",
+    "technical_runbook": "Guard denominators with NULLIF(x, 0) or use try_divide, widen numeric types (BIGINT or DECIMAL) before aggregation, and check for unexpected zero or extreme values from upstream.",
+    "business_translation": "A calculation divided by zero or produced a number too large for its field, usually from missing or abnormal source values."
+  },
+  {
+    "error_id": "parquet_column_type_mismatch",
+    "platform_scope": "databricks, yarn, emr, cloudera",
+    "error_signature": "org.apache.spark.sql.execution.QueryExecutionException: Parquet column cannot be converted in file ... Column: [x], Expected: int, Found: BINARY / FAILED_READ_FILE",
+    "technical_runbook": "Files in the same path have different schemas (type drift across loads). Enable mergeSchema only if types are compatible, otherwise read with an explicit schema per batch, rewrite offending files, or enforce types at ingestion. On Databricks consider Auto Loader schema evolution with rescue column.",
+    "business_translation": "Data files delivered at different times store the same field in different formats, so the system cannot read them together."
+  },
+  {
+    "error_id": "malformed_record_failfast",
+    "platform_scope": "databricks, yarn, emr, cloudera",
+    "error_signature": "org.apache.spark.SparkException: Malformed records are detected in record parsing. Parse Mode: FAILFAST / _corrupt_record",
+    "technical_runbook": "Switch the reader to PERMISSIVE with columnNameOfCorruptRecord or DROPMALFORMED, or use badRecordsPath on Databricks to quarantine bad rows. Check delimiter, quote, escape, multiline, and encoding options, and inspect the source file for truncation.",
+    "business_translation": "The incoming file contained damaged or incorrectly formatted rows, so loading was stopped to avoid ingesting bad data."
+  },
+  {
+    "error_id": "jdbc_source_timeout",
+    "platform_scope": "databricks, yarn, emr, cloudera",
+    "error_signature": "java.sql.SQLTransientConnectionException / com.microsoft.sqlserver.jdbc.SQLServerException: The TCP/IP connection to the host has failed / Connection timed out reading from JDBC source",
+    "technical_runbook": "Verify network path, firewall, and credentials to the source database. Parallelize reads with partitionColumn, lowerBound, upperBound, and numPartitions while respecting source connection limits, tune fetchsize, and schedule outside the source's peak load.",
+    "business_translation": "The job could not reach or maintain a connection to the source system, so data extraction was incomplete."
+  },
+  {
+    "error_id": "delta_concurrent_append",
+    "platform_scope": "databricks, emr",
+    "error_signature": "io.delta.exceptions.ConcurrentAppendException: Files were added to the root of the table by a concurrent update. Please try the operation again",
+    "technical_runbook": "Two writers touched overlapping data. Add partition predicates to MERGE, UPDATE, and DELETE conditions so transactions do not overlap, serialize conflicting jobs, enable row-level concurrency or deletion vectors where supported, and add retry with backoff.",
+    "business_translation": "Two processes tried to update the same data table at the same moment, and one had to back off. Re-running normally resolves it."
+  },
+  {
+    "error_id": "delta_concurrent_delete_read",
+    "platform_scope": "databricks, emr",
+    "error_signature": "io.delta.exceptions.ConcurrentDeleteReadException: This transaction attempted to read one or more files that were deleted by a concurrent update",
+    "technical_runbook": "A concurrent job (often OPTIMIZE, MERGE, or DELETE) rewrote files this transaction was reading. Narrow the read with partition filters, stagger maintenance jobs such as OPTIMIZE away from write windows, and retry.",
+    "business_translation": "While one process was reading data, another process reorganized it, so the first had to stop and retry."
+  },
+  {
+    "error_id": "delta_concurrent_delete_delete",
+    "platform_scope": "databricks, emr",
+    "error_signature": "io.delta.exceptions.ConcurrentDeleteDeleteException: This transaction attempted to delete one or more files that were deleted by a concurrent update",
+    "technical_runbook": "Two operations tried to rewrite the same files. Partition-isolate the operations, avoid overlapping MERGE or DELETE jobs on the same slice, and add retry logic.",
+    "business_translation": "Two updates tried to change the exact same records simultaneously, and one was cancelled to keep the data consistent."
+  },
+  {
+    "error_id": "delta_metadata_changed",
+    "platform_scope": "databricks, emr",
+    "error_signature": "io.delta.exceptions.MetadataChangedException: The metadata of the Delta table has been changed by a concurrent update. Please try the operation again",
+    "technical_runbook": "A schema change, property change, or ALTER TABLE ran concurrently. Do not run DDL during active ETL windows, then retry the failed job.",
+    "business_translation": "The structure of a data table was modified while a job was writing to it, so the write was rejected and needs to be rerun."
+  },
+  {
+    "error_id": "delta_protocol_changed",
+    "platform_scope": "databricks, emr",
+    "error_signature": "io.delta.exceptions.ProtocolChangedException: The protocol version of the Delta table has been changed by a concurrent update",
+    "technical_runbook": "A table feature upgrade (column mapping, deletion vectors, etc.) landed mid-transaction. Retry. Coordinate protocol upgrades during maintenance windows and confirm all readers and writers support the new version.",
+    "business_translation": "The table was upgraded to a newer version while another job was using it, so the job must be restarted."
+  },
+  {
+    "error_id": "delta_schema_mismatch_write",
+    "platform_scope": "databricks, emr",
+    "error_signature": "org.apache.spark.sql.AnalysisException: A schema mismatch detected when writing to the Delta table / [DELTA_FAILED_TO_MERGE_FIELDS] Failed to merge fields",
+    "technical_runbook": "Incoming DataFrame schema differs from the table. Align column names and types, or intentionally evolve with .option('mergeSchema','true') or MERGE schema evolution (spark.databricks.delta.schema.autoMerge.enabled). Use overwriteSchema only for deliberate full rewrites. Add schema contract checks upstream.",
+    "business_translation": "New data arrived with a different structure than the target table expects. The change must be reviewed and approved before loading."
+  },
+  {
+    "error_id": "delta_merge_multiple_source_match",
+    "platform_scope": "databricks, emr",
+    "error_signature": "org.apache.spark.sql.delta.DeltaUnsupportedOperationException: Cannot perform Merge as multiple source rows matched and attempted to modify the same target row in the Delta table in possibly conflicting ways",
+    "technical_runbook": "Source contains duplicate keys. Deduplicate the source on the merge key using row_number() over a deterministic ordering (for example latest updated timestamp) before MERGE, and add a uniqueness check on the source.",
+    "business_translation": "The incoming data has multiple conflicting versions of the same record, so the system could not decide which one to apply."
+  },
+  {
+    "error_id": "delta_underlying_file_missing",
+    "platform_scope": "databricks, emr",
+    "error_signature": "java.io.FileNotFoundException: ... A file referenced in the transaction log cannot be found. This occurs when data has been manually deleted from the file system rather than using the table DELETE statement",
+    "technical_runbook": "Files were removed outside Delta (manual delete, aggressive VACUUM, storage lifecycle rule, or a long-running reader beyond retention). Restore files from storage versioning or backup, or RESTORE TABLE to an earlier version, then FSCK REPAIR TABLE to drop dangling entries. Never delete files directly in table paths.",
+    "business_translation": "Some data files that the table depends on were deleted outside normal processes, so parts of the table cannot be read until they are restored."
+  },
+  {
+    "error_id": "delta_log_missing_or_corrupt",
+    "platform_scope": "databricks, emr",
+    "error_signature": "org.apache.spark.sql.delta.DeltaFileNotFoundException / DeltaLogFileNotFoundException: delta log file does not exist / Cannot find checkpoint / _delta_log is not a Delta table",
+    "technical_runbook": "Transaction log files or checkpoint are missing or the path is wrong. Verify the path and credentials, check for lifecycle policies deleting _delta_log, restore from storage versioning or a clone, and avoid concurrent writers using non-Delta tools on the same path.",
+    "business_translation": "The table's change history is missing or damaged, so the system cannot determine the table's current state until it is restored."
+  },
+  {
+    "error_id": "delta_unsupported_protocol_version",
+    "platform_scope": "databricks, emr, cloudera",
+    "error_signature": "io.delta.exceptions.InvalidProtocolVersionException: Delta protocol version (3,7) is too new for this version of Delta Lake / [DELTA_UNSUPPORTED_FEATURES_FOR_READ]",
+    "technical_runbook": "The table uses features (column mapping, deletion vectors, liquid clustering) that the reading cluster or Delta library does not support. Upgrade the Databricks runtime or Delta library on the reader, or avoid enabling newer table features until all consumers are upgraded.",
+    "business_translation": "The table was upgraded to a newer format that older tools cannot read, so those tools need to be updated."
+  },
+  {
+    "error_id": "delta_constraint_violation",
+    "platform_scope": "databricks, emr",
+    "error_signature": "org.apache.spark.sql.delta.schema.DeltaInvariantViolationException: CHECK constraint ... violated by row with values / NOT NULL constraint violated for column",
+    "technical_runbook": "Incoming rows break a declared CHECK or NOT NULL constraint. Identify violating rows with the constraint expression as a filter, route them to a quarantine table, and fix upstream logic. Do not drop the constraint just to unblock the load.",
+    "business_translation": "Some records broke a data quality rule on the table (for example a missing mandatory value), so they were rejected to protect data integrity."
+  },
+  {
+    "error_id": "delta_time_travel_version_missing",
+    "platform_scope": "databricks, emr",
+    "error_signature": "org.apache.spark.sql.delta.DeltaAnalysisException: Cannot time travel Delta table to version X. Available versions: [Y, Z] / [DELTA_TIME_TRAVEL_INVALID_BEGIN_VALUE]",
+    "technical_runbook": "Requested version or timestamp is outside log or file retention. Increase delta.logRetentionDuration and delta.deletedFileRetentionDuration if history is required, avoid aggressive VACUUM, and use CLONE or snapshots for long-term audit needs.",
+    "business_translation": "The historical version of the data requested is no longer retained, so the past snapshot cannot be reproduced."
+  },
+  {
+    "error_id": "delta_streaming_source_data_change",
+    "platform_scope": "databricks, emr",
+    "error_signature": "org.apache.spark.sql.streaming.StreamingQueryException: Detected a data update (for example part-0000.parquet) in the source table at version N. This is currently not supported. If you'd like to ignore updates, set the option 'skipChangeCommits' to 'true'",
+    "technical_runbook": "The streaming source table had UPDATE, DELETE, or MERGE applied. Use skipChangeCommits=true, or read the Change Data Feed (readChangeFeed=true) to consume changes properly. For a full reset, start a new checkpoint after backfilling.",
+    "business_translation": "A table feeding a continuous process was edited in place, which the process cannot handle without being reconfigured."
+  },
+  {
+    "error_id": "streaming_checkpoint_incompatible",
+    "platform_scope": "databricks, yarn, emr, cloudera",
+    "error_signature": "java.lang.IllegalStateException: Error reading streaming state file / StateSchemaNotCompatible / Query restarted from checkpoint with incompatible changes",
+    "technical_runbook": "Query logic, state schema, or Spark version changed incompatibly with the checkpoint. Revert the change, or start a new checkpoint location and backfill from a known offset. Avoid changing aggregation keys, join conditions, or stateful operators on a live checkpoint.",
+    "business_translation": "The continuous data feed was changed in a way that conflicts with its saved progress marker, so it must be restarted from a defined point."
+  },
+  {
+    "error_id": "streaming_offset_out_of_range",
+    "platform_scope": "databricks, yarn, emr, cloudera",
+    "error_signature": "org.apache.kafka.clients.consumer.OffsetOutOfRangeException / Partition topic-0's offset was changed from X to Y, some data may have been missed",
+    "technical_runbook": "Kafka retention deleted data before the stream consumed it. Increase topic retention, scale the consumer, and set failOnDataLoss=false only with an agreed reconciliation process. Backfill missed range from an alternate source.",
+    "business_translation": "The stream fell behind and some messages expired before being processed, so there may be gaps that need to be reloaded."
+  },
+  {
+    "error_id": "s3_slow_down_503",
+    "platform_scope": "databricks, emr, cloudera",
+    "error_signature": "com.amazonaws.services.s3.model.AmazonS3Exception: Slow Down (Service: Amazon S3; Status Code: 503; Error Code: 503 Slow Down)",
+    "technical_runbook": "Request rate on an S3 prefix exceeded limits. Spread data across more prefixes, reduce task parallelism writing to one prefix, compact small files, enable S3A retry tuning (fs.s3a.retry.limit, fs.s3a.connection.maximum), and avoid heavy listing patterns.",
+    "business_translation": "The cloud storage service temporarily throttled the job because too many requests were made at once. Spreading the load or retrying resolves it."
+  },
+  {
+    "error_id": "s3_access_denied_403",
+    "platform_scope": "databricks, emr, cloudera",
+    "error_signature": "com.amazonaws.services.s3.model.AmazonS3Exception: Access Denied (Service: Amazon S3; Status Code: 403; Error Code: AccessDenied)",
+    "technical_runbook": "Check the instance profile or IAM role, bucket policy, KMS key permissions, cross-account trust, and the S3 path. On Databricks verify the storage credential or external location grants. Test with aws s3 ls using the same role.",
+    "business_translation": "The job does not have permission to read or write a storage location. Access needs to be granted by the platform or security team."
+  },
+  {
+    "error_id": "s3a_connection_pool_timeout",
+    "platform_scope": "emr, cloudera, databricks",
+    "error_signature": "org.apache.hadoop.fs.s3a.AWSClientIOException: Timeout waiting for connection from pool / Unable to execute HTTP request",
+    "technical_runbook": "Increase fs.s3a.connection.maximum and fs.s3a.threads.max, lower parallelism per executor, enable retries (fs.s3a.attempts.maximum), and ensure the network or VPC endpoint is healthy.",
+    "business_translation": "The job could not obtain enough simultaneous connections to cloud storage and timed out, which usually indicates overload rather than lost data."
+  },
+  {
+    "error_id": "adls_authorization_failure",
+    "platform_scope": "databricks",
+    "error_signature": "Operation failed: 'This request is not authorized to perform this operation using this permission.', 403, AuthorizationPermissionMismatch (abfss://)",
+    "technical_runbook": "Grant the service principal, managed identity, or user the Storage Blob Data Contributor or Reader role on the storage account or container, check ACLs on the directory, verify firewall and private endpoint rules, and confirm the Unity Catalog storage credential has access.",
+    "business_translation": "The job's identity lacks permission to the Azure storage location it needs. The access must be granted by an administrator."
+  },
+  {
+    "error_id": "uc_permission_denied",
+    "platform_scope": "databricks",
+    "error_signature": "[INSUFFICIENT_PERMISSIONS] Insufficient privileges: User does not have USE SCHEMA / SELECT / MODIFY on ... / PERMISSION_DENIED",
+    "technical_runbook": "Grant the required privileges in Unity Catalog on catalog, schema, and table (USE CATALOG, USE SCHEMA, SELECT, MODIFY). Verify group membership for the job's run-as identity or service principal and the cluster access mode (shared or single user).",
+    "business_translation": "The account running the job is not authorized to access this data. A data owner or administrator must grant access."
+  },
+  {
+    "error_id": "uc_external_location_missing",
+    "platform_scope": "databricks",
+    "error_signature": "[UNAUTHORIZED_ACCESS] / NoSuchExternalLocation / Missing credentials or external location covering the path",
+    "technical_runbook": "Create or extend an external location and storage credential covering the path and grant READ FILES or WRITE FILES. Check that the path does not overlap with another managed location and that the cluster uses a Unity Catalog compatible access mode.",
+    "business_translation": "The storage location is not registered with the governed data catalog, so the job is not allowed to use it yet."
+  },
+  {
+    "error_id": "databricks_cloud_launch_failure",
+    "platform_scope": "databricks",
+    "error_signature": "CLOUD_PROVIDER_LAUNCH_FAILURE / QuotaExceeded / Cluster terminated. Reason: Cloud provider is out of capacity / Instance type not available",
+    "technical_runbook": "Request a vCPU quota increase for the instance family, use fallback instance types or fleet instances, try another availability zone, or switch from spot to on-demand. Check subnet IP exhaustion and cloud account limits.",
+    "business_translation": "The cloud provider could not supply the machines requested, so the job could not start. This is a capacity or quota limit, not a data problem."
+  },
+  {
+    "error_id": "databricks_spot_termination",
+    "platform_scope": "databricks, emr",
+    "error_signature": "SPOT_INSTANCE_TERMINATION / Executor decommissioned / Spot instance was reclaimed by the cloud provider",
+    "technical_runbook": "Spot nodes were reclaimed. Keep the driver on on-demand, use spot with fallback to on-demand, enable decommissioning, add retries on the job, and avoid spot for long single-stage shuffles.",
+    "business_translation": "Discounted cloud machines used by the job were taken back by the provider mid-run, causing a retry or failure."
+  },
+  {
+    "error_id": "databricks_init_script_failure",
+    "platform_scope": "databricks",
+    "error_signature": "INIT_SCRIPT_FAILURE: Cluster scoped init script failed: Script exit status is non-zero",
+    "technical_runbook": "Open the init script logs from the cluster's log delivery location, test the script in an interactive cluster, pin package versions, confirm network access to repositories, and make the script idempotent with set -e and clear logging.",
+    "business_translation": "A setup step that prepares the machines failed, so the cluster never became ready to run the job."
+  },
+  {
+    "error_id": "databricks_library_install_failure",
+    "platform_scope": "databricks",
+    "error_signature": "Library installation failed for library due to infrastructure error / Could not find a version that satisfies the requirement / DRIVER_LIBRARY_INSTALLATION_FAILURE",
+    "technical_runbook": "Check package name and version, repository access (private index or proxy credentials), Python and runtime compatibility, and dependency conflicts. Use a pinned requirements file or wheel in a volume and test on the same runtime version.",
+    "business_translation": "A required software component could not be installed on the cluster, so the job could not start."
+  },
+  {
+    "error_id": "databricks_job_cluster_start_timeout",
+    "platform_scope": "databricks",
+    "error_signature": "Run result unavailable: job failed with error message Unexpected failure while waiting for the cluster to be ready / Cluster did not reach RUNNING state in time",
+    "technical_runbook": "Review cluster event log for the actual cause: quota, subnet IP exhaustion, init script, or image pull problems. Use pools to reduce startup time and add job-level retries.",
+    "business_translation": "The compute environment did not become ready in time, so the scheduled job never began."
+  },
+  {
+    "error_id": "hive_metastore_unavailable",
+    "platform_scope": "yarn, emr, cloudera, databricks",
+    "error_signature": "org.apache.hadoop.hive.ql.metadata.HiveException: Unable to instantiate org.apache.hadoop.hive.ql.metadata.SessionHiveMetaStoreClient / Could not connect to meta store using any of the URIs provided",
+    "technical_runbook": "Check that the metastore service and backing database (MySQL, Postgres, RDS, or Glue) are up and reachable, verify hive.metastore.uris, credentials, and network or security groups, and confirm Hive client jars match the metastore version.",
+    "business_translation": "The system that keeps the catalog of tables and their locations is unreachable, so jobs cannot find their data."
+  },
+  {
+    "error_id": "kerberos_ticket_expired",
+    "platform_scope": "cloudera, yarn, emr",
+    "error_signature": "javax.security.sasl.SaslException: GSS initiate failed [Caused by GSSException: No valid credentials provided (Mechanism level: Failed to find any Kerberos tgt)] / token expired",
+    "technical_runbook": "Ticket or delegation token expired on a long-running job. Submit with --principal and --keytab so Spark renews tickets, verify keytab validity and KDC reachability, and check clock sync (NTP) between nodes.",
+    "business_translation": "The job's security credentials expired during a long run, so it lost permission to continue. Renewing credentials automatically prevents recurrence."
+  },
+  {
+    "error_id": "hdfs_namenode_safemode",
+    "platform_scope": "cloudera, yarn, emr",
+    "error_signature": "org.apache.hadoop.hdfs.server.namenode.SafeModeException: Cannot create file ... Name node is in safe mode",
+    "technical_runbook": "NameNode is in read-only safe mode, usually right after restart or when missing blocks exceed threshold. Wait for it to exit, check hdfs dfsadmin -safemode get, investigate missing or corrupt blocks with hdfs fsck, and only force leave after confirming data integrity.",
+    "business_translation": "The file system is temporarily read-only while it checks its own health, so writes are blocked until that completes."
+  },
+  {
+    "error_id": "hdfs_quota_exceeded",
+    "platform_scope": "cloudera, yarn, emr",
+    "error_signature": "org.apache.hadoop.hdfs.protocol.DSQuotaExceededException: The DiskSpace quota of /path is exceeded / NSQuotaExceededException",
+    "technical_runbook": "The directory hit its space or file-count quota. Clean old data, compact small files, or request a quota increase using hdfs dfsadmin -setSpaceQuota. Review retention for staging and temp directories.",
+    "business_translation": "The storage area assigned to this workload is full, so new data cannot be written until space is freed or expanded."
+  },
+  {
+    "error_id": "hdfs_lease_expired",
+    "platform_scope": "cloudera, yarn, emr",
+    "error_signature": "org.apache.hadoop.hdfs.server.namenode.LeaseExpiredException: No lease on /path/file (inode ...): File does not exist. Holder DFSClient... does not have any open files",
+    "technical_runbook": "Typically from speculative or duplicate task attempts writing the same file, or a deleted output directory during a write. Disable speculation for writes, avoid deleting target paths while jobs run, and use a committer that supports atomic commits.",
+    "business_translation": "Two parts of the job tried to write the same output file or the output was removed during writing, causing a conflict."
+  },
+  {
+    "error_id": "yarn_app_master_launch_failed",
+    "platform_scope": "yarn, emr, cloudera",
+    "error_signature": "org.apache.spark.SparkException: Yarn application has already ended! It might have been killed or unable to launch application master",
+    "technical_runbook": "Pull the YARN application logs (yarn logs -applicationId <id>) for the ApplicationMaster. Common causes: insufficient memory for AM, wrong HADOOP_CONF_DIR, missing jars, Python path problems, or queue limits. Verify spark.yarn.am.memory and queue capacity.",
+    "business_translation": "The job's coordinator could not start on the cluster, so the run failed immediately. The detailed logs show whether this was resources or configuration."
+  },
+  {
+    "error_id": "yarn_queue_capacity_stuck_accepted",
+    "platform_scope": "yarn, emr, cloudera",
+    "error_signature": "Application is added to the scheduler and is not yet activated. Queue's AM resource limit exceeded / Application stuck in ACCEPTED state",
+    "technical_runbook": "The queue has no free capacity for another ApplicationMaster. Review queue limits and maximum-am-resource-percent, wait for running apps, move to another queue, or adjust capacity scheduler settings. Check for zombie applications holding resources.",
+    "business_translation": "The job is waiting in line because the cluster's allocated capacity is fully used by other work. It will start when resources free up."
+  },
+  {
+    "error_id": "yarn_node_unhealthy_disk",
+    "platform_scope": "yarn, emr, cloudera",
+    "error_signature": "1/1 local-dirs are bad: /mnt/yarn; 1/1 log-dirs are bad / Node marked UNHEALTHY by NodeManager (disk utilization above threshold)",
+    "technical_runbook": "Disk utilization exceeded yarn.nodemanager.disk-health-checker.max-disk-utilization-per-disk-percentage (default 90). Clear old container logs and shuffle data, expand volumes, fix skew-driven spill, and replace the node if needed.",
+    "business_translation": "A worker machine was removed from service because its disk was nearly full, reducing cluster capacity and sometimes failing running work."
+  },
+  {
+    "error_id": "dynamic_allocation_missing_shuffle_service",
+    "platform_scope": "yarn, emr, cloudera",
+    "error_signature": "FetchFailedException after executors removed; ExecutorAllocationManager: Removing executor ... because it has been idle for 60 seconds; spark.shuffle.service.enabled is false",
+    "technical_runbook": "Dynamic allocation needs shuffle data to survive executor removal. Enable the external shuffle service (spark.shuffle.service.enabled=true with the YARN aux-service configured) or use shuffle tracking (spark.dynamicAllocation.shuffleTracking.enabled=true on Spark 3+).",
+    "business_translation": "The cluster scaled down workers that still held intermediate results, forcing the job to recompute or fail."
+  },
+  {
+    "error_id": "emr_insufficient_instance_capacity",
+    "platform_scope": "emr",
+    "error_signature": "Cluster terminated with errors: Instance Fleet or Group provisioning timeout / InsufficientInstanceCapacity / VALIDATION_ERROR Instance type is not available in the requested Availability Zone",
+    "technical_runbook": "Use instance fleets with multiple instance types and subnets or AZs, enable capacity-optimized allocation for spot, and set a provisioning timeout action to switch to on-demand.",
+    "business_translation": "The cloud provider had no machines of the requested type available, so the cluster could not be created."
+  },
+  {
+    "error_id": "emr_bootstrap_action_failed",
+    "platform_scope": "emr",
+    "error_signature": "Cluster terminated with errors: Bootstrap action 1 returned a non-zero return code",
+    "technical_runbook": "Read the bootstrap stderr and stdout in the cluster log URI on S3 (node/<instance>/bootstrap-actions). Verify S3 access for the script, pinned package versions, and network access to package repositories.",
+    "business_translation": "A required setup script failed while preparing the cluster, so the cluster shut down before running the job."
+  },
+  {
+    "error_id": "emr_step_failed",
+    "platform_scope": "emr",
+    "error_signature": "Step failed with exitCode 1 / Cluster terminated: Step failed (spark-submit)",
+    "technical_runbook": "This is a wrapper. Open the step stderr and the YARN application logs for the real error (OOM, missing file, bad argument, permissions). Confirm the script location and spark-submit arguments, and test the same command on a running cluster.",
+    "business_translation": "A scheduled processing step on the cluster did not complete successfully. Detailed logs identify the specific cause."
+  },
+  {
+    "error_id": "databricks_serverless_rdd_unsupported",
+    "platform_scope": "databricks",
+    "error_signature": "PySparkAttributeError: [JVM_ATTRIBUTE_NOT_SUPPORTED] Attribute `sparkContext` is not supported in Spark Connect / RDD APIs are not supported on Shared access mode or Serverless compute",
+    "technical_runbook": "Unity Catalog Shared clusters and Serverless compute run over Spark Connect and block direct JVM/RDD access (sc.parallelize, df.rdd, sparkContext.hadoopConfiguration). Rewrite using DataFrame/Spark SQL APIs, replace rdd.map with built-in functions or pandas UDFs, and use dbutils or Unity Catalog volumes instead of Hadoop FileSystem APIs.",
+    "business_translation": "The job uses an older programming pattern that is not permitted on the newer, more secure compute environment. Engineering needs to modernize that code step."
+  },
+  {
+    "error_id": "databricks_autoloader_unknown_field",
+    "platform_scope": "databricks",
+    "error_signature": "com.databricks.sql.io.cloudFiles.UnknownFieldException: Encountered unknown field(s) during parsing / cloudFiles.schemaEvolutionMode failOnNewColumns",
+    "technical_runbook": "Auto Loader detected a new column in incoming files while schemaEvolutionMode is set to failOnNewColumns. Inspect the new field in the source file; if expected, restart the stream (Auto Loader updates the schema automatically on restart) or switch to addNewColumns / rescue with _rescued_data.",
+    "business_translation": "An incoming data feed included a brand-new field that the pipeline has not seen before, so loading paused until the change is reviewed."
+  },
+  {
+    "error_id": "spark_stale_cache_file_not_found",
+    "platform_scope": "databricks, yarn, emr, cloudera, k8s",
+    "error_signature": "org.apache.spark.SparkFileNotFoundException: File ... does not exist. It is possible the underlying files have been updated. You can explicitly invalidate the cache in Spark by running 'REFRESH TABLE tableName'",
+    "technical_runbook": "Another process overwrote or compacted underlying Parquet/CSV files while this Spark session held stale file listings in cache. Run REFRESH TABLE <table_name> or spark.catalog.clearCache() before reading, and prefer Delta Lake over raw Parquet tables for concurrent read/write workloads.",
+    "business_translation": "The job tried to read an older copy of data files that had just been replaced by a newer refresh. Clearing the temporary file cache and re-running fixes it."
+  },
+  {
+    "error_id": "spark_implicit_cartesian_product",
+    "platform_scope": "databricks, yarn, emr, cloudera, k8s",
+    "error_signature": "org.apache.spark.sql.AnalysisException: Detected implicit cartesian product for INNER join between logical plans. Join condition is missing or trivial",
+    "technical_runbook": "A join has no equality key or always evaluates to true, risking an N-by-M row explosion. Add the missing join keys or fix aliased column references; only use an explicit crossJoin() if a cartesian product is genuinely required on very small datasets.",
+    "business_translation": "A data merge step was missing the matching key between two tables, so the system stopped automatically to avoid generating an enormous, incorrect dataset."
+  },
+  {
+    "error_id": "spark_path_already_exists",
+    "platform_scope": "databricks, yarn, emr, cloudera, k8s",
+    "error_signature": "org.apache.spark.sql.AnalysisException: path ... already exists / [PATH_ALREADY_EXISTS]",
+    "technical_runbook": "Default write mode is ErrorIfExists and a previous run (or partial retry) already wrote to the target path. Explicitly set .mode('overwrite') or .mode('append'), use dynamic partition overwrite for partitioned outputs, or migrate writes to a managed Delta table with MERGE.",
+    "business_translation": "The job stopped before saving because output for this period already existed, preventing accidental duplication or overwriting of data."
+  },
+  {
+    "error_id": "spark_class_not_found_jar_mismatch",
+    "platform_scope": "databricks, yarn, emr, cloudera, k8s",
+    "error_signature": "java.lang.ClassNotFoundException / java.lang.NoSuchMethodError / java.lang.NoClassDefFoundError",
+    "technical_runbook": "A required connector JAR (Kafka, JDBC, Snowflake, MongoDB) is missing from the cluster or compiled for the wrong Scala/Spark major version (e.g., Scala 2.12 vs 2.13). Match the artifact suffix to the cluster's Spark and Scala version, avoid bundling duplicate Spark JARs in fat JARs (mark them provided), and pin library versions.",
+    "business_translation": "A software connector required to talk to an external system is missing or incompatible with the current platform version, preventing the job from running."
+  },
+  {
+    "error_id": "python_module_not_found_executors",
+    "platform_scope": "databricks, yarn, emr, cloudera, k8s",
+    "error_signature": "ModuleNotFoundError: No module named '...' (raised inside worker/executor task or UDF)",
+    "technical_runbook": "The Python library exists on the driver or local environment but is missing on worker nodes. On Databricks install it as a cluster library or via %pip install (notebook-scoped); on YARN/EMR/K8s ship dependencies via a packaged virtual environment (venv-pack / conda-pack with --archives), --py-files, or bake them into the Spark Docker image.",
+    "business_translation": "A supporting software library was not installed across all worker machines, so custom calculations could not execute."
+  },
+  {
+    "error_id": "k8s_executor_oom_killed",
+    "platform_scope": "k8s",
+    "error_signature": "ExecutorLostFailure ... Reason: The executor with id N exited with exit code 137(SIGKILL, possible container OOM) / Pod status: OOMKilled",
+    "technical_runbook": "Kubernetes killed the executor pod for exceeding its container memory limit. Increase spark.executor.memoryOverhead or spark.executor.memoryOverheadFactor (default 0.1 for JVM, 0.4 for PySpark), check kubectl describe pod for memory limit mismatches, and reduce concurrent tasks per pod via spark.executor.cores.",
+    "business_translation": "A worker container used more memory than its limit during a heavy processing step, so the platform stopped it to keep the cluster stable."
+  }
+]

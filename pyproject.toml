@@ -1,0 +1,24 @@
+[build-system]
+requires = ["setuptools>=68.0"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "spark-triage-cli"
+version = "0.1.0"
+description = "Dual-audience PySpark/SQL stack trace triage CLI powered by Databricks AI Search and AI Gateway"
+requires-python = ">=3.10"
+dependencies = [
+    "typer>=0.12.0",
+    "rich>=13.7.0",
+    "pydantic>=2.7.0",
+    "openai>=1.40.0",
+    "databricks-sdk>=0.32.0",
+    "databricks-ai-search",
+    "python-dotenv>=1.0.1",
+]
+
+[project.scripts]
+spark-triage = "spark_triage.cli:app"
+
+[tool.setuptools.packages.find]
+where = ["src"]

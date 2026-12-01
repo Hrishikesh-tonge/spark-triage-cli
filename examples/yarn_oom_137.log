@@ -1,0 +1,13 @@
+26/12/01 02:14:01 INFO YarnScheduler: Adding task set 14.0 with 200 tasks
+26/12/01 02:14:03 INFO BlockManagerInfo: Added rdd_42_18 in memory on 10.24.18.41:41822
+26/12/01 02:14:19 INFO TaskSetManager: Finished task 12.0 in stage 14.0 (TID 4102) in 16402 ms
+26/12/01 02:14:44 INFO YarnScheduler: Reading partition s3a://acme-prod-finance/raw/daily_orders/dt=2026-12-01/
+26/12/01 02:15:11 WARN YarnAllocator: Container from a bad node: container_e42_1732948102001_0094_01_000017 on host: 10.24.18.41. Exit status: 137. Diagnostics: [2026-12-01 02:15:10.892]Container killed on request. Exit code is 137
+26/12/01 02:15:11 ERROR YarnScheduler: Lost executor 16 on 10.24.18.41: Container container_e42_1732948102001_0094_01_000017 exited from explicit termination request.
+26/12/01 02:15:11 ERROR ApplicationMaster: Container killed by YARN for exceeding memory limits. 6.8 GB of 6.0 GB physical memory used. Consider boosting spark.executor.memoryOverhead or disabling yarn.nodemanager.vmem-check-enabled.
+org.apache.spark.SparkException: Job aborted due to stage failure: Task 87 in stage 14.0 failed 4 times, most recent failure: Lost task 87.3 in stage 14.0 (TID 4291, 10.24.18.41, executor 16): ExecutorLostFailure (executor 16 exited caused by one of the running tasks) Reason: Container killed by YARN for exceeding memory limits. 6.8 GB of 6.0 GB physical memory used. Exit code 137.
+	at org.apache.spark.scheduler.DAGScheduler.failJobAndIndependentStages(DAGScheduler.scala:2856)
+	at org.apache.spark.scheduler.DAGScheduler.$anonfun$abortStage$2(DAGScheduler.scala:2792)
+	at scala.collection.mutable.ResizableArray.foreach(ResizableArray.scala:62)
+	at org.apache.spark.scheduler.DAGScheduler.abortStage(DAGScheduler.scala:2792)
+	at py4j.reflection.MethodInvoker.invoke(MethodInvoker.java:244)

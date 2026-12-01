@@ -1,0 +1,8 @@
+26/12/01 06:30:02 INFO SparkContext: Running Spark version 3.5.1 on /mnt/var/log/hadoop/steps/s-0981234AB
+26/12/01 06:30:09 INFO FileSourceStrategy: Reading parquet files from s3a://acme-datalake-us-east-1/landing/erp_invoices/20261201/
+26/12/01 06:30:14 ERROR ApplicationMaster: User class threw exception: org.apache.spark.sql.AnalysisException: [UNRESOLVED_COLUMN.WITH_SUGGESTION] A column or function parameter with name `net_invoice_amt` cannot be resolved. Did you mean one of the following? [`net_inv_amount`, `gross_invoice_amt`, `currency_cd`, `invoice_dt`].;
+'Project ['net_invoice_amt, currency_cd#14, invoice_dt#15]
++- Relation [net_inv_amount#12,gross_invoice_amt#13,currency_cd#14,invoice_dt#15] parquet
+	at org.apache.spark.sql.catalyst.analysis.CheckAnalysis.failAnalysis(CheckAnalysis.scala:62)
+	at org.apache.spark.sql.catalyst.analysis.CheckAnalysis.checkAnalysis0(CheckAnalysis.scala:291)
+	at org.apache.spark.sql.Dataset.select(Dataset.scala:1632)

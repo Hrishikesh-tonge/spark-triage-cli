@@ -1,0 +1,8 @@
+2026-12-01T04:05:12.114Z INFO OptimisticTransaction: Starting MERGE into dbfs:/user/hive/warehouse/prod_gold.db/daily_revenue
+2026-12-01T04:05:48.902Z ERROR DeltaLog: Conflict detected while committing version 412 of table prod_gold.daily_revenue
+io.delta.exceptions.ConcurrentAppendException: [DELTA_CONCURRENT_APPEND] Files were added to the root of the table by a concurrent update. Please try the operation again.
+Conflicting commit: {"timestamp":1764561945012,"userId":"svc-etl@ACME.INTERNAL","operation":"MERGE","operationParameters":{"predicate":"true"},"isolationLevel":"WriteSerializable"}
+	at com.databricks.sql.transaction.tahoe.ConflictChecker.checkForAddedFilesThatShouldHaveBeenReadByCurrentTxn(ConflictChecker.scala:421)
+	at com.databricks.sql.transaction.tahoe.ConflictChecker.checkConflicts(ConflictChecker.scala:148)
+	at org.apache.spark.sql.execution.WholeStageCodegenExec.doExecute(WholeStageCodegenExec.scala:760)
+	at py4j.GatewayConnection.run(GatewayConnection.java:238)
